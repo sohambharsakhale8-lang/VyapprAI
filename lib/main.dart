@@ -14,7 +14,8 @@ class _VyapaarAIAppState extends State<VyapaarAIApp> {
   Map<String, String>? user;
   int tab = 0;
   String q = '';
-  final db = 'https://firebaseio.com';
+      final db = 'https://' 'vyapaar-ai-bdacf-default-rtdb.' 'firebaseio.com';
+
   final cats = ['सर्व व्यापार', 'शेतीमाल', 'मसाले', 'कापड', 'मशिनरी', 'केमिकल्स', 'इलेक्ट्रॉनिक्स', 'इतर'];
   List<Map<String, String>> items = [
     {'name': 'हापूस आंबा पल्प', 'cat': 'शेतीमाल', 'price': '\$१,४५०/टन • रत्नागिरी', 'info': 'क्वांटिटी: ५० टन • पॅकिंग: २० किलो • डिलिव्हरी: जहाज', 'seller': 'कोकण अ‍ॅग्रो (+91 9822000001)'},
@@ -118,3 +119,39 @@ class CallPage extends StatelessWidget {
 }
 
 class RegPage extends StatefulWidget {
+  final Function(Map<String, String>) onDone;
+  const RegPage({super.key, required this.onDone});
+  @override
+  State<RegPage> createState() => _RegPageState();
+}
+
+class _RegPageState extends State<RegPage> {
+  final name = TextEditingController(), comp = TextEditingController(), phone = TextEditingController(), city = TextEditingController();
+  String role = 'Exporter / Importer';
+  List<String> places = [];
+
+  Future<void> _find(String s) async {
+    if (s.length < 2) { setState(() => places = []); return; }
+    try {
+      final uri = Uri.https('photon.komoot.io', '/api/', {'q': s, 'limit': '5'});
+      final res = await (await HttpClient().getUrl(uri)).close();
+      final data = jsonDecode(await res.transform(utf8.decoder).join());
+      setState(() => places = (data['features'] as List).map((f) => [f['properties']['name'], f['properties']['state'], f['properties']['country']].where((e) => e != null).join(', ')).toSet().toList());
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(appBar: AppBar(title: const Text('Vyapaar AI • नोंदणी'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), body: ListView(padding: const EdgeInsets.all(16), children: [
+      DropdownButton<String>(value: role, isExpanded: true, items: ['Seller / Manufacturer', 'Exporter / Importer', 'Buyer'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => setState(() => role = v!)),
+      TextField(controller: name, decoration: const InputDecoration(labelText: 'तुमचे पूर्ण नाव')),
+      TextField(controller: comp, decoration: const InputDecoration(labelText: 'कंपनीचे नाव')),
+      TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'मोबाईल नंबर')),
+      TextField(controller: city, onChanged: _find, decoration: const InputDecoration(labelText: 'गाव / शहर शोधा (२ अक्षरे लिहा)', prefixIcon: Icon(Icons.location_on, color: Color(0xFF0D47A1)))),
+      if (places.isNotEmpty) Container(color: Colors.white, child: Column(children: places.map((pl) => ListTile(dense: true, title: Text(pl), onTap: () => setState(() { city.text = pl; places = []; }))).toList())),
+      const SizedBox(height: 16),
+      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), onPressed: () { if (name.text.isNotEmpty && comp.text.isNotEmpty) widget.onDone({'role': role, 'name': name.text, 'comp': comp.text, 'phone': phone.text, 'city': city.text}); }, child: const Text('मोफत खाते उघडा')),
+    ]));
+  }
+}
+
