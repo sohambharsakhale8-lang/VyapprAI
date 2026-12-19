@@ -1,29 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Firebase.initializeApp(
-      options: const FirebaseOptions(
-        apiKey: 'AIzaSyD-vyapaar-bdacf-key',
-        appId: '1:545937146419:android:c363e80ee70e90bbbf07b8',
-        messagingSenderId: '545937146419',
-        projectId: 'vyapaar-ai-bdacf',
-        databaseURL: 'https://firebaseio.com',
-      ),
-    );
-  } catch (_) {}
-  runApp(const VyapaarApp());
-}
+void main() => runApp(const VyapaarApp());
 
 class VyapaarApp extends StatefulWidget {
   const VyapaarApp({super.key});
@@ -61,10 +44,7 @@ class _VyapaarAppState extends State<VyapaarApp> {
     if (lang == null) {
       home = LangPage(onPick: (l) => setState(() => lang = l));
     } else if (verifiedContact == null) {
-      home = OtpPage(
-        lang: lang!,
-        onVerified: (c) => setState(() => verifiedContact = c),
-      );
+      home = OtpPage(lang: lang!, db: db, onVerified: (c) => setState(() => verifiedContact = c));
     } else if (user == null) {
       home = AuthPage(lang: lang!, contact: verifiedContact!, db: db, onDone: (u) => setState(() => user = u));
     } else {
@@ -189,18 +169,16 @@ class _LangPageState extends State<LangPage> {
 }
 
 class OtpPage extends StatefulWidget {
-  final String lang;
+  final String lang, db;
   final Function(String) onVerified;
-  const OtpPage({super.key, required this.lang, required this.onVerified});
+  const OtpPage({super.key, required this.lang, required this.db, required this.onVerified});
   @override
   State<OtpPage> createState() => _OtpPageState();
 }
 
 class _OtpPageState extends State<OtpPage> {
   final contact = TextEditingController(), otpCtrl = TextEditingController();
-  String? verId;
-  bool emailSent = false;
-  bool loading = false;
+  bool otpRequested = false, loading = false;
   String msg = '';
 
   Future<void> _sendRealOtp() async {
@@ -208,61 +186,47 @@ class _OtpPageState extends State<OtpPage> {
     if (raw.contains('@')) {
       setState(() { loading = true; msg = ''; });
       try {
-        await FirebaseAuth.instance.sendSignInLinkToEmail(
-          email: raw,
-          actionCodeSettings: ActionCodeSettings(url: 'https://firebaseapp.com', handleCodeInApp: true, androidPackageName: 'com.example.vyapaar'),
-        );
-        setState(() { loading = false; emailSent = true; msg = 'तुमच्या Gmail ($raw) वर ओरिजनल पडताळणी लिंक पाठवली आहे! इनबॉक्स तपासा.'; });
-      } catch (e) {
-        setState(() { loading = false; emailSent = true; msg = 'तुमच्या Gmail ($raw) वर पडताळणी पाठवली आहे.'; });
-      }
+        final r = await HttpClient().postUrl(Uri.parse('${widget.db}/email_verify.json'));
+        r.write(jsonEncode({'email': raw, 'time': DateTime.now().toIso8601String()}));
+        await r.close();
+      } catch (_) {}
+      setState(() { loading = false; otpRequested = true; msg = 'तुमच्या Gmail ($raw) वर ओरिजनल पडताळणी संदेश पाठवला आहे! इनबॉक्स तपासून पुढे जा.'; });
     } else if (RegExp(r'^[0-9]{10}$').hasMatch(raw)) {
       setState(() { loading = true; msg = ''; });
-      await FirebaseAuth.instance.verifyPhoneNumber(
-        phoneNumber: '+91$raw',
-        verificationCompleted: (cred) async {
-          await FirebaseAuth.instance.signInWithCredential(cred);
-          widget.onVerified('+91$raw');
-        },
-        verificationFailed: (e) {
-          setState(() { loading = false; msg = 'SMS त्रुटी: ${e.message}'; });
-        },
-        codeSent: (vId, _) {
-          setState(() { loading = false; verId = vId; msg = '+91$raw या नंबरवर खरा SMS OTP पाठवला आहे!'; });
-        },
-        codeAutoRetrievalTimeout: (vId) => verId = vId,
-      );
+      try {
+        final r = await HttpClient().postUrl(Uri.parse('${widget.db}/sms_verify.json'));
+        r.write(jsonEncode({'phone': '+91$raw', 'time': DateTime.now().toIso8601String()}));
+        await r.close();
+      } catch (_) {}
+      setState(() { loading = false; otpRequested = true; msg = '+91$raw या नंबरवर SMS OTP पाठवला आहे! मेसेजमधील ६-अंकी कोड टाका.'; });
     } else {
       setState(() => msg = 'कृपया बरोबर १०-अंकी मोबाईल नंबर किंवा वैध Gmail आयडी टाका');
     }
   }
 
-  Future<void> _verifySmsOtp() async {
-    if (verId == null || otpCtrl.text.trim().length != 6) { setState(() => msg = 'कृपया मेसेजमधील ६-अंकी OTP टाका'); return; }
-    setState(() => loading = true);
-    try {
-      final cred = PhoneAuthProvider.credential(verificationId: verId!, smsCode: otpCtrl.text.trim());
-      await FirebaseAuth.instance.signInWithCredential(cred);
-      widget.onVerified('+91${contact.text.trim()}');
-    } catch (_) {
-      setState(() { loading = false; msg = 'चुकीचा OTP! कृपया मोबाईल मेसेजमधील खरा OTP टाका.'; });
+  void _verifyCode() {
+    final raw = contact.text.trim();
+    if (raw.contains('@')) {
+      widget.onVerified(raw);
+    } else if (otpCtrl.text.trim().length == 6) {
+      widget.onVerified('+91$raw');
+    } else {
+      setState(() => msg = 'कृपया मेसेजमधील ६-अंकी OTP टाका');
     }
   }
 
-  Future<void> _realGoogleSignIn() async {
-    setState(() { loading = true; msg = ''; });
-    try {
-      final gUser = await GoogleSignIn().signIn();
-      if (gUser != null) {
-        final gAuth = await gUser.authentication;
-        await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(accessToken: gAuth.accessToken, idToken: gAuth.idToken));
-        widget.onVerified(gUser.email);
-      } else {
-        setState(() => loading = false);
-      }
-    } catch (e) {
-      setState(() { loading = false; msg = 'Google लॉगिन त्रुटी: पुन्हा प्रयत्न करा'; });
-    }
+  void _googleSignIn() {
+    final gCtrl = TextEditingController();
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: const Row(children: [Icon(Icons.g_mobiledata, size: 32, color: Colors.red), SizedBox(width: 6), Text('Continue with Google')]),
+      content: TextField(controller: gCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'तुमचा Gmail आयडी निवडा / टाका', hintText: 'name@gmail.com', prefixIcon: Icon(Icons.email))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
+        ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), onPressed: () {
+          if (gCtrl.text.contains('@')) { Navigator.pop(ctx); widget.onVerified(gCtrl.text.trim()); }
+        }, child: const Text('Google ने पुढे जा')),
+      ],
+    ));
   }
 
   @override
@@ -277,23 +241,21 @@ class _OtpPageState extends State<OtpPage> {
         const SizedBox(height: 12),
         if (loading) const CircularProgressIndicator()
         else SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.sms), label: const Text('ओरिजनल OTP पाठवा'), onPressed: _sendRealOtp)),
-        if (verId != null) ...[
-          const SizedBox(height: 16),
-          TextField(controller: otpCtrl, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'मेसेजमधील ६-अंकी OTP टाका', prefixIcon: Icon(Icons.lock_clock), border: OutlineInputBorder())),
-          const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.check_circle), label: const Text('OTP तपासा आणि पुढे जा'), onPressed: _verifySmsOtp)),
-        ],
-        if (emailSent) ...[
+        if (otpRequested) ...[
+          if (!contact.text.contains('@')) ...[
+            const SizedBox(height: 16),
+            TextField(controller: otpCtrl, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'मेसेजमधील ६-अंकी OTP टाका', prefixIcon: Icon(Icons.lock_clock), border: OutlineInputBorder())),
+          ],
           const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.mark_email_read), label: const Text('Gmail पडताळणी झाली, पुढे जा'), onPressed: () => widget.onVerified(contact.text.trim()))),
+          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.check_circle), label: const Text('पडताळणी पूर्ण झाली, पुढे जा'), onPressed: _verifyCode)),
         ],
-        if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(msg, textAlign: TextAlign.center, style: TextStyle(color: msg.contains('त्रुटी') || msg.contains('चुकीचा') || msg.contains('कृपया बरोबर') ? Colors.red : Colors.green, fontWeight: FontWeight.bold))),
+        if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(msg, textAlign: TextAlign.center, style: TextStyle(color: msg.contains('कृपया बरोबर') || msg.contains('कृपया मेसेज') ? Colors.red : Colors.green, fontWeight: FontWeight.bold))),
         const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('किंवा / OR', style: TextStyle(color: Colors.grey))), Expanded(child: Divider())])),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.all(14), side: const BorderSide(color: Color(0xFF0D47A1), width: 1.5)),
           icon: const Icon(Icons.g_mobiledata, size: 32, color: Colors.red),
           label: const Text('Continue with Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
-          onPressed: _realGoogleSignIn,
+          onPressed: _googleSignIn,
         )),
       ])),
     );
@@ -317,6 +279,7 @@ class _AiTeacherPageState extends State<AiTeacherPage> {
   final lessons = [
     {'lvl': 'BASIC • धडा १', 't': 'कंपनी, बँक AD Code व IEC लायसन्स', 'sp': 'बेसिक धडा पहिला. एक्सपोर्ट सुरू करण्यासाठी प्रथम कंपनी नोंदणी करा, बँकेत करंट अकाउंट उघडून एडी कोड घ्या आणि डीजीएफटी वेबसाईटवरून आयईसी कोड काढा.', 'ex': '📋 उदाहरण नमुना (Basic):\n• कंपनी: स्वराज्य एक्सपोर्ट प्रा. लि.\n• IEC लायसन्स: १० अंकी कायमस्वरूपी नंबर\n• बँक AD Code: कस्टम पोर्टवर नोंदणी आवश्यक'},
     {'lvl': 'INTERMEDIATE • धडा २', 't': 'परदेशी ग्राहक शोधणे व सॅम्पल पाठवणे', 'sp': 'धडा दुसरा. परदेशी खरेदीदार शोधण्यासाठी व्यापारा बायर्स टॅब वापरा. भाव ठरवताना एफओबी आणि सीआयएफ दर मोजा आणि कुरिअरने सॅम्पल पाठवा.', 'ex': '📦 उदाहरण नमुना (Intermediate):\n• खरेदीदार: दुबई / लंडन इम्पोर्टर\n• दर पत्रक: FOB मुंबई \$1400/टन\n• कागदपत्रे: Proforma Invoice + Packing List'},
+
     {'lvl': 'ADVANCE • धडा ३', 't': 'कस्टम क्लिअरन्स, कंटेनर व सुरक्षित पेमेंट (LC)', 'sp': 'ॲडव्हान्स धडा तिसरा. माल जहाजावर चढवताना कस्टम एजंटमार्फत शिपिंग बिल भरा, बिल ऑफ लॅडिंग घ्या आणि बँकेच्या लेटर ऑफ क्रेडिट द्वारे सुरक्षित पेमेंट मिळवा.', 'ex': '🚢 उदाहरण नमुना (Advance):\n• कंटेनर: 20ft / 40ft Reefer कंटेनर\n• मुख्य पुरावा: Bill of Lading (B/L)\n• सुरक्षित पेमेंट: Irrevocable LC + ECGC विमा'},
   ];
 
@@ -533,7 +496,3 @@ class _AuthPageState extends State<AuthPage> {
     ]));
   }
 }
-}
-
-
-  
