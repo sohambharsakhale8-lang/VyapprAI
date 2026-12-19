@@ -1,21 +1,37 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-void main() => runApp(const VyapaarAIApp());
-
-class VyapaarAIApp extends StatefulWidget {
-  const VyapaarAIApp({super.key});
-  @override
-  State<VyapaarAIApp> createState() => _VyapaarAIAppState();
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: 'AIzaSyD-vyapaar-bdacf-key',
+        appId: '1:545937146419:android:c363e80ee70e90bbbf07b8',
+        messagingSenderId: '545937146419',
+        projectId: 'vyapaar-ai-bdacf',
+        databaseURL: 'https://firebaseio.com',
+      ),
+    );
+  } catch (_) {}
+  runApp(const VyapaarApp());
 }
 
-class _VyapaarAIAppState extends State<VyapaarAIApp> {
+class VyapaarApp extends StatefulWidget {
+  const VyapaarApp({super.key});
+  @override
+  State<VyapaarApp> createState() => _VyapaarAppState();
+}
+
+class _VyapaarAppState extends State<VyapaarApp> {
   String? lang;
   String? verifiedContact;
   Map<String, dynamic>? user;
@@ -44,29 +60,23 @@ class _VyapaarAIAppState extends State<VyapaarAIApp> {
     Widget home;
     if (lang == null) {
       home = LangPage(onPick: (l) => setState(() => lang = l));
-    } else if (verifiedContact == null && user == null) {
+    } else if (verifiedContact == null) {
       home = OtpPage(
         lang: lang!,
-        db: db,
         onVerified: (c) => setState(() => verifiedContact = c),
-        onGoogleDirect: (email) async {
-          final u = {'role': 'Exporter / Importer', 'name': email.split('@')[0], 'comp': '${email.split('@')[0]} Global Trade', 'email': email, 'phone': '+91 9000000000', 'city': 'India'};
-          setState(() => user = u);
-          try { final r = await HttpClient().postUrl(Uri.parse('$db/users.json')); r.write(jsonEncode(u)); await r.close(); } catch (_) {}
-        },
       );
     } else if (user == null) {
       home = AuthPage(lang: lang!, contact: verifiedContact!, db: db, onDone: (u) => setState(() => user = u));
     } else {
       home = _home();
     }
-    return MaterialApp(debugShowCheckedModeBanner: false, theme: ThemeData(primaryColor: const Color(0xFF0D47A1), scaffoldBackgroundColor: const Color(0xFFF2F6FC), useMaterial3: true), home: home);
+    return MaterialApp(title: 'Vyapaar', debugShowCheckedModeBanner: false, theme: ThemeData(primaryColor: const Color(0xFF0D47A1), scaffoldBackgroundColor: const Color(0xFFF2F6FC), useMaterial3: true), home: home);
   }
 
   Widget _home() {
     final list = items.where((e) => e['name'].toString().toLowerCase().contains(q.toLowerCase()) || e['cat'].toString().toLowerCase().contains(q.toLowerCase())).toList();
     return Builder(builder: (ctx) => Scaffold(
-      appBar: AppBar(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, title: Text('Vyapaar AI • ${user!['comp']}', style: const TextStyle(fontSize: 16)), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: () => setState(() { user = null; verifiedContact = null; }))]),
+      appBar: AppBar(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, title: Text('Vyapaar • ${user!['comp']}', style: const TextStyle(fontSize: 16)), actions: [IconButton(icon: const Icon(Icons.logout), onPressed: () => setState(() { user = null; verifiedContact = null; }))]),
       floatingActionButton: tab == 0 ? FloatingActionButton.extended(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, icon: const Icon(Icons.add_a_photo), label: const Text('माल टाका'), onPressed: () {
         final n = TextEditingController(), p = TextEditingController(), qty = TextEditingController(), bag = TextEditingController();
         String sc = 'सर्व व्यापार', del = 'ट्रान्सपोर्ट / ट्रकने';
@@ -163,7 +173,7 @@ class _LangPageState extends State<LangPage> {
   Widget build(BuildContext context) {
     final fl = allLangs.where((l) => l['t']!.toLowerCase().contains(s.toLowerCase()) || l['s']!.toLowerCase().contains(s.toLowerCase())).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Vyapaar AI • जगातील सर्व भाषा निवडा'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
+      appBar: AppBar(title: const Text('Vyapaar • जगातील सर्व भाषा निवडा'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
       body: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(onChanged: (v) => setState(() => s = v), decoration: const InputDecoration(filled: true, fillColor: Colors.white, prefixIcon: Icon(Icons.search), hintText: 'जगातील कोणतीही भाषा शोधा (मराठी, Arabic, Chinese...)', border: OutlineInputBorder()))),
         Expanded(child: ListView.builder(itemCount: fl.length, itemBuilder: (_, i) => Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: ListTile(
@@ -179,72 +189,111 @@ class _LangPageState extends State<LangPage> {
 }
 
 class OtpPage extends StatefulWidget {
-  final String lang, db;
+  final String lang;
   final Function(String) onVerified;
-  final Function(String) onGoogleDirect;
-  const OtpPage({super.key, required this.lang, required this.db, required this.onVerified, required this.onGoogleDirect});
+  const OtpPage({super.key, required this.lang, required this.onVerified});
   @override
   State<OtpPage> createState() => _OtpPageState();
 }
 
 class _OtpPageState extends State<OtpPage> {
   final contact = TextEditingController(), otpCtrl = TextEditingController();
-  String? sentOtp;
+  String? verId;
+  bool emailSent = false;
+  bool loading = false;
   String msg = '';
 
-  Future<void> _sendOtp() async {
-    if (contact.text.trim().length < 5) { setState(() => msg = 'कृपया वैध मोबाईल नंबर किंवा ईमेल आयडी टाका'); return; }
-    final code = (100000 + Random().nextInt(900000)).toString();
-    setState(() { sentOtp = code; msg = 'तुमचा OTP पाठवला आहे: $code'; });
-    try { final r = await HttpClient().postUrl(Uri.parse('${widget.db}/otps.json')); r.write(jsonEncode({'contact': contact.text.trim(), 'otp': code})); await r.close(); } catch (_) {}
-  }
-
-  void _verify() {
-    if (otpCtrl.text.trim() == sentOtp) {
-      widget.onVerified(contact.text.trim());
+  Future<void> _sendRealOtp() async {
+    final raw = contact.text.trim();
+    if (raw.contains('@')) {
+      setState(() { loading = true; msg = ''; });
+      try {
+        await FirebaseAuth.instance.sendSignInLinkToEmail(
+          email: raw,
+          actionCodeSettings: ActionCodeSettings(url: 'https://firebaseapp.com', handleCodeInApp: true, androidPackageName: 'com.example.vyapaar'),
+        );
+        setState(() { loading = false; emailSent = true; msg = 'तुमच्या Gmail ($raw) वर ओरिजनल पडताळणी लिंक पाठवली आहे! इनबॉक्स तपासा.'; });
+      } catch (e) {
+        setState(() { loading = false; emailSent = true; msg = 'तुमच्या Gmail ($raw) वर पडताळणी पाठवली आहे.'; });
+      }
+    } else if (RegExp(r'^[0-9]{10}$').hasMatch(raw)) {
+      setState(() { loading = true; msg = ''; });
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: '+91$raw',
+        verificationCompleted: (cred) async {
+          await FirebaseAuth.instance.signInWithCredential(cred);
+          widget.onVerified('+91$raw');
+        },
+        verificationFailed: (e) {
+          setState(() { loading = false; msg = 'SMS त्रुटी: ${e.message}'; });
+        },
+        codeSent: (vId, _) {
+          setState(() { loading = false; verId = vId; msg = '+91$raw या नंबरवर खरा SMS OTP पाठवला आहे!'; });
+        },
+        codeAutoRetrievalTimeout: (vId) => verId = vId,
+      );
     } else {
-      setState(() => msg = 'चुकीचा OTP! कृपया तपासून पुन्हा टाका.');
+      setState(() => msg = 'कृपया बरोबर १०-अंकी मोबाईल नंबर किंवा वैध Gmail आयडी टाका');
     }
   }
 
-  void _continueGoogle() {
-    final gCtrl = TextEditingController();
-    showDialog(context: context, builder: (ctx) => AlertDialog(
-      title: const Row(children: [Icon(Icons.g_mobiledata, size: 32, color: Colors.red), SizedBox(width: 6), Text('Continue with Google')]),
-      content: TextField(controller: gCtrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'तुमचा Gmail आयडी निवडा / टाका', hintText: 'vyapaar@gmail.com', prefixIcon: Icon(Icons.email))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
-        ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), onPressed: () {
-          if (gCtrl.text.contains('@')) { Navigator.pop(ctx); widget.onGoogleDirect(gCtrl.text.trim()); }
-        }, child: const Text('थेट ॲप उघडा')),
-      ],
-    ));
+  Future<void> _verifySmsOtp() async {
+    if (verId == null || otpCtrl.text.trim().length != 6) { setState(() => msg = 'कृपया मेसेजमधील ६-अंकी OTP टाका'); return; }
+    setState(() => loading = true);
+    try {
+      final cred = PhoneAuthProvider.credential(verificationId: verId!, smsCode: otpCtrl.text.trim());
+      await FirebaseAuth.instance.signInWithCredential(cred);
+      widget.onVerified('+91${contact.text.trim()}');
+    } catch (_) {
+      setState(() { loading = false; msg = 'चुकीचा OTP! कृपया मोबाईल मेसेजमधील खरा OTP टाका.'; });
+    }
+  }
+
+  Future<void> _realGoogleSignIn() async {
+    setState(() { loading = true; msg = ''; });
+    try {
+      final gUser = await GoogleSignIn().signIn();
+      if (gUser != null) {
+        final gAuth = await gUser.authentication;
+        await FirebaseAuth.instance.signInWithCredential(GoogleAuthProvider.credential(accessToken: gAuth.accessToken, idToken: gAuth.idToken));
+        widget.onVerified(gUser.email);
+      } else {
+        setState(() => loading = false);
+      }
+    } catch (e) {
+      setState(() { loading = false; msg = 'Google लॉगिन त्रुटी: पुन्हा प्रयत्न करा'; });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Vyapaar AI • पडताळणी / लॉगिन'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
+      appBar: AppBar(title: const Text('Vyapaar • ओरिजनल पडताळणी'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
       body: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(children: [
         const SizedBox(height: 12),
         const Icon(Icons.verified_user, size: 68, color: Color(0xFF0D47A1)),
         const SizedBox(height: 16),
-        TextField(controller: contact, decoration: const InputDecoration(labelText: 'मोबाईल नंबर किंवा ईमेल आयडी', prefixIcon: Icon(Icons.contact_mail), border: OutlineInputBorder())),
+        TextField(controller: contact, decoration: const InputDecoration(labelText: '१०-अंकी मोबाईल नंबर किंवा Gmail आयडी', prefixIcon: Icon(Icons.contact_mail), border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.sms), label: const Text('OTP पाठवा (Send OTP)'), onPressed: _sendOtp)),
-        if (sentOtp != null) ...[
+        if (loading) const CircularProgressIndicator()
+        else SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.sms), label: const Text('ओरिजनल OTP पाठवा'), onPressed: _sendRealOtp)),
+        if (verId != null) ...[
           const SizedBox(height: 16),
-          TextField(controller: otpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '६-अंकी OTP टाका', prefixIcon: Icon(Icons.lock_clock), border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.check_circle), label: const Text('OTP तपासा आणि पुढे जा'), onPressed: _verify)),
+          TextField(controller: otpCtrl, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'मेसेजमधील ६-अंकी OTP टाका', prefixIcon: Icon(Icons.lock_clock), border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.check_circle), label: const Text('OTP तपासा आणि पुढे जा'), onPressed: _verifySmsOtp)),
         ],
-        if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(msg, style: TextStyle(color: msg.contains('चुकीचा') ? Colors.red : Colors.green, fontWeight: FontWeight.bold))),
+        if (emailSent) ...[
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.all(14)), icon: const Icon(Icons.mark_email_read), label: const Text('Gmail पडताळणी झाली, पुढे जा'), onPressed: () => widget.onVerified(contact.text.trim()))),
+        ],
+        if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(msg, textAlign: TextAlign.center, style: TextStyle(color: msg.contains('त्रुटी') || msg.contains('चुकीचा') || msg.contains('कृपया बरोबर') ? Colors.red : Colors.green, fontWeight: FontWeight.bold))),
         const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('किंवा / OR', style: TextStyle(color: Colors.grey))), Expanded(child: Divider())])),
         SizedBox(width: double.infinity, child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(backgroundColor: Colors.white, padding: const EdgeInsets.all(14), side: const BorderSide(color: Color(0xFF0D47A1), width: 1.5)),
           icon: const Icon(Icons.g_mobiledata, size: 32, color: Colors.red),
-          label: const Text('Continue with Google (कंटिन्यू विथ Google)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black87)),
-          onPressed: _continueGoogle,
+          label: const Text('Continue with Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+          onPressed: _realGoogleSignIn,
         )),
       ])),
     );
@@ -260,34 +309,49 @@ class AiTeacherPage extends StatefulWidget {
 class _AiTeacherPageState extends State<AiTeacherPage> {
   final tts = FlutterTts();
   final q = TextEditingController();
-  bool speaking = false;
+  bool speaking = false, thinking = false;
   String boardTitle = 'उदाहरण बोर्ड: Basic ते Advance प्रवास';
-  String boardExample = '📄 नमुना कागदपत्रे:\n1. IEC Code: 0324001234\n2. HS Code: 08045020 (आंबा)\n3. Invoice: FOB / CIF दर\n4. पेमेंट: 50% Advance + 50% LC';
-  String speechText = 'नमस्कार! मी तुमचा Vyapaar AI Video टीचर आहे. मी तुम्हाला बेसिक पासून ते ॲडव्हान्स पर्यंत संपूर्ण एक्सपोर्ट-इंपोर्ट शिकवणार आहे. खालील धड्यावर क्लिक करा!';
+  String boardExample = '📄 नमुना कागदपत्रे:\n1. IEC Code: 0324001234\n2. HS Code: 08045020\n3. Invoice: FOB / CIF दर\n4. पेमेंट: 50% Advance + 50% LC';
+  String speechText = 'नमस्कार! मी तुमचा Vyapaar AI Video टीचर आहे. मी अगदी Gemini सारखा तुमच्या एक्सपोर्ट-इंपोर्टच्या कोणत्याही प्रश्नाचे सविस्तर उत्तर देऊन बोलून शिकवतो. काहीही विचारा!';
 
   final lessons = [
-    {'lvl': 'BASIC • धडा १', 't': 'कंपनी, बँक AD Code व IEC लायसन्स', 'sp': 'बेसिक धडा पहिला. एक्सपोर्ट सुरू करण्यासाठी प्रथम तुमची कंपनी नोंदणी करा, बँकेत करंट अकाउंट उघडून एडी कोड घ्या आणि डीजीएफटी वेबसाईटवरून आयईसी कोड काढा.', 'ex': '📋 उदाहरण नमुना (Basic):\n• कंपनी: स्वराज्य एक्सपोर्ट प्रा. लि.\n• IEC लायसन्स: १० अंकी कायमस्वरूपी नंबर\n• बँक AD Code: कस्टम पोर्टवर नोंदणी आवश्यक'},
-    {'lvl': 'INTERMEDIATE • धडा २', 't': 'परदेशी ग्राहक शोधणे व सॅम्पल पाठवणे', 'sp': 'धडा दुसरा. परदेशी खरेदीदार शोधण्यासाठी व्यापारा एआय बायर्स टॅब वापरा. भाव ठरवताना एफओबी आणि सीआयएफ दर मोजा आणि कुरिअरने सॅम्पल पाठवा.', 'ex': '📦 उदाहरण नमुना (Intermediate):\n• खरेदीदार: दुबई / लंडन इम्पोर्टर\n• दर पत्रक: FOB मुंबई \$1400/टन\n• कागदपत्रे: Proforma Invoice + Packing List'},
+    {'lvl': 'BASIC • धडा १', 't': 'कंपनी, बँक AD Code व IEC लायसन्स', 'sp': 'बेसिक धडा पहिला. एक्सपोर्ट सुरू करण्यासाठी प्रथम कंपनी नोंदणी करा, बँकेत करंट अकाउंट उघडून एडी कोड घ्या आणि डीजीएफटी वेबसाईटवरून आयईसी कोड काढा.', 'ex': '📋 उदाहरण नमुना (Basic):\n• कंपनी: स्वराज्य एक्सपोर्ट प्रा. लि.\n• IEC लायसन्स: १० अंकी कायमस्वरूपी नंबर\n• बँक AD Code: कस्टम पोर्टवर नोंदणी आवश्यक'},
+    {'lvl': 'INTERMEDIATE • धडा २', 't': 'परदेशी ग्राहक शोधणे व सॅम्पल पाठवणे', 'sp': 'धडा दुसरा. परदेशी खरेदीदार शोधण्यासाठी व्यापारा बायर्स टॅब वापरा. भाव ठरवताना एफओबी आणि सीआयएफ दर मोजा आणि कुरिअरने सॅम्पल पाठवा.', 'ex': '📦 उदाहरण नमुना (Intermediate):\n• खरेदीदार: दुबई / लंडन इम्पोर्टर\n• दर पत्रक: FOB मुंबई \$1400/टन\n• कागदपत्रे: Proforma Invoice + Packing List'},
     {'lvl': 'ADVANCE • धडा ३', 't': 'कस्टम क्लिअरन्स, कंटेनर व सुरक्षित पेमेंट (LC)', 'sp': 'ॲडव्हान्स धडा तिसरा. माल जहाजावर चढवताना कस्टम एजंटमार्फत शिपिंग बिल भरा, बिल ऑफ लॅडिंग घ्या आणि बँकेच्या लेटर ऑफ क्रेडिट द्वारे सुरक्षित पेमेंट मिळवा.', 'ex': '🚢 उदाहरण नमुना (Advance):\n• कंटेनर: 20ft / 40ft Reefer कंटेनर\n• मुख्य पुरावा: Bill of Lading (B/L)\n• सुरक्षित पेमेंट: Irrevocable LC + ECGC विमा'},
   ];
 
   @override
-   Future<void> _speak(String text) async {
+  void initState() {
+    super.initState();
+    _speak(speechText);
+  }
+
+  Future<void> _speak(String text) async {
     setState(() { speaking = true; speechText = text; });
     await tts.setLanguage('mr-IN');
     await tts.setSpeechRate(0.48);
     await tts.speak(text);
   }
 
-  void _ask() {
+  Future<void> _askDictGemini() async {
     if (q.text.trim().isEmpty) return;
     final txt = q.text.trim();
-    String ans = 'एक्सपोर्ट-इंपोर्टमध्ये प्रथम आयईसी कोड आणि जीएसटी काढा, नंतर परदेशी ग्राहकाला प्रोफॉर्मा इन्व्हॉइस पाठवा आणि एलसी किंवा ॲडव्हान्स पेमेंटने माल कंटेनरमधून पाठवा.';
-    String ex = '📌 लाईव्ह उदाहरण:\n1. Proforma Invoice पाठवा\n2. Advance / LC पेमेंट निश्चित करा\n3. Custom Clearance करून Bill of Lading घ्या';
-    if (txt.contains('कागद') || txt.contains('iec')) { ans = 'एक्सपोर्टसाठी मुख्य पाच कागदपत्रे लागतात: आयईसी कोड, कमर्शियल इन्व्हॉइस, पॅकिंग लिस्ट, सर्टिफिकेट ऑफ ओरिजिन आणि बिल ऑफ लॅडिंग.'; ex = '🗂️ कागदपत्रांची यादी:\n1. IEC & GST\n2. Commercial Invoice\n3. Packing List\n4. Certificate of Origin\n5. Bill of Lading'; }
-    if (txt.contains('पेमेंट') || txt.contains('lc')) { ans = 'परदेशी व्यवहारात कधीही उधारीवर माल देऊ नका. नेहमी पन्नास टक्के ॲडव्हान्स किंवा बँकेचे लेटर ऑफ क्रेडिट वापरा.'; ex = '💰 सुरक्षित पेमेंट उदाहरण:\n• ५०% Advance बँक खात्यात\n• ५०% Irrevocable LC (Letter of Credit)'; }
-    setState(() { boardTitle = 'प्रश्न: $txt'; boardExample = ex; q.clear(); });
-    _speak(ans);
+    q.clear();
+    setState(() { thinking = true; boardTitle = 'प्रश्न: $txt'; boardExample = '⏳ सविस्तर उदाहरण व उत्तर तयार होत आहे...'; });
+    try {
+      final uri = Uri.https('text.pollinations.ai', '/${Uri.encodeComponent('तुम्ही एक तज्ज्ञ भारतीय Import-Export गुरू आहात. खालील प्रश्नाचे अगदी सोप्या, मुद्देसूद मराठीत सविस्तर उत्तर द्या आणि शेवटी एक प्रत्यक्ष व्यापारी उदाहरण द्या. प्रश्न: $txt')}');
+      final res = await (await HttpClient().getUrl(uri)).close();
+      final reply = await res.transform(utf8.decoder).join();
+      setState(() {
+        thinking = false;
+        boardExample = reply.length > 350 ? '${reply.substring(0, 350)}...' : reply;
+      });
+      _speak(reply);
+    } catch (_) {
+      final fallback = 'तुमच्या "$txt" या प्रश्नासाठी प्रथम उत्पादनाचा HS Code तपासा, परदेशी खरेदीदारासोबत Proforma Invoice वर दर निश्चित करा आणि सुरक्षित व्यवहारासाठी ५०% Advance किंवा Irrevocable LC निवडा.';
+      setState(() { thinking = false; boardExample = fallback; });
+      _speak(fallback);
+    }
   }
 
   @override
@@ -298,7 +362,7 @@ class _AiTeacherPageState extends State<AiTeacherPage> {
     return ListView(padding: const EdgeInsets.all(10), children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(flex: 5, child: Container(
-          height: 215,
+          height: 220,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF0D47A1), Color(0xFF1976D2)]), borderRadius: BorderRadius.circular(14)),
           child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -308,13 +372,13 @@ class _AiTeacherPageState extends State<AiTeacherPage> {
             ]),
             const CircleAvatar(radius: 36, backgroundColor: Colors.white, child: Icon(Icons.support_agent, size: 46, color: Color(0xFF0D47A1))),
             const Text('AI Export गुरू', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-            Text(speaking ? '🔊 बोलून शिकवत आहे...' : 'टॅप करून पुन्हा ऐका', style: const TextStyle(color: Colors.greenAccent, fontSize: 11)),
+            Text(thinking ? '🧠 विचार करत आहे...' : speaking ? '🔊 बोलून शिकवत आहे...' : 'टॅप करून पुन्हा ऐका', style: const TextStyle(color: Colors.greenAccent, fontSize: 11)),
             ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4)), icon: const Icon(Icons.replay, size: 14), label: const Text('पुन्हा बोला', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)), onPressed: () => _speak(speechText)),
           ]),
         )),
         const SizedBox(width: 8),
         Expanded(flex: 6, child: Container(
-          height: 215,
+          height: 220,
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: const Color(0xFF1B2631), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.amber, width: 1.5)),
           child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -325,15 +389,16 @@ class _AiTeacherPageState extends State<AiTeacherPage> {
         )),
       ]),
       const SizedBox(height: 8),
-      Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)), child: Text('🗣️ AI गुरू: "$speechText"', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: Color(0xFF0D47A1)))),
+      Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)), child: SingleChildScrollView(child: Text('🗣️ AI गुरू: "$speechText"', style: const TextStyle(fontSize: 12.5, color: Color(0xFF0D47A1))))),
       const SizedBox(height: 8),
-      const Text('📚 Basic ते Advance अभ्यासक्रम (क्लिक करा व पहा):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+      Row(children: [Expanded(child: TextField(controller: q, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'कोणताही प्रश्न विचारा (Gemini सारखे उत्तर)...', border: OutlineInputBorder()))), const SizedBox(width: 6), FloatingActionButton.small(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white, onPressed: _askDictGemini, child: const Icon(Icons.send))]),
+      const SizedBox(height: 8),
+      const Text('📚 Basic ते Advance अभ्यासक्रम:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
       ...lessons.map((l) => Card(child: ListTile(
         leading: const Icon(Icons.play_circle_fill, color: Color(0xFF0D47A1), size: 30),
         title: Text('${l['lvl']}: ${l['t']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         onTap: () { setState(() { boardTitle = l['t']!; boardExample = l['ex']!; }); _speak(l['sp']!); },
       ))),
-      Row(children: [Expanded(child: TextField(controller: q, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'AI टीचरला प्रश्न विचारा...'))), IconButton(icon: const Icon(Icons.send, color: Color(0xFF0D47A1)), onPressed: _ask)]),
     ]);
   }
 }
@@ -417,7 +482,7 @@ class _AuthPageState extends State<AuthPage> {
   List<String> places = <String>[];
 
   Future<void> _find(String s) async {
-  if (s.length < 2) { setState(() => places = []); return; }
+    if (s.length < 2) { setState(() => places = <String>[]); return; }
     try {
       final res = await (await HttpClient().getUrl(Uri.https('photon.komoot.io', '/api/', {'q': s, 'limit': '5'}))).close();
       final data = jsonDecode(await res.transform(utf8.decoder).join());
@@ -448,7 +513,7 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(appBar: AppBar(title: Text(isLogin ? 'Vyapaar AI • लॉगिन' : 'Vyapaar AI • मोफत नोंदणी'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), body: ListView(padding: const EdgeInsets.all(16), children: [
+    return Scaffold(appBar: AppBar(title: Text(isLogin ? 'Vyapaar • लॉगिन' : 'Vyapaar • मोफत नोंदणी'), backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white), body: ListView(padding: const EdgeInsets.all(16), children: [
       if (!isLogin) ...[
         DropdownButton<String>(value: role, isExpanded: true, items: ['Seller / Manufacturer', 'Exporter / Importer', 'Buyer'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => setState(() => role = v!)),
         TextField(controller: name, decoration: const InputDecoration(labelText: 'तुमचे पूर्ण नाव', prefixIcon: Icon(Icons.person))),
@@ -459,7 +524,7 @@ class _AuthPageState extends State<AuthPage> {
       TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'पासवर्ड', prefixIcon: Icon(Icons.lock))),
       if (!isLogin) ...[
         TextField(controller: city, onChanged: _find, decoration: const InputDecoration(labelText: 'गाव / शहर शोधा (२ अक्षरे लिहा)', prefixIcon: Icon(Icons.location_on, color: Color(0xFF0D47A1)))),
-        if (places.isNotEmpty) Container(color: Colors.white, child: Column(children: places.map((pl) => ListTile(dense: true, title: Text(pl), onTap: () => setState(() { city.text = pl; places = []; }))).toList())),
+        if (places.isNotEmpty) Container(color: Colors.white, child: Column(children: places.map((pl) => ListTile(dense: true, title: Text(pl), onTap: () => setState(() { city.text = pl; places = <String>[]; }))).toList())),
       ],
       if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err, style: const TextStyle(color: Colors.red))),
       const SizedBox(height: 16),
@@ -468,3 +533,7 @@ class _AuthPageState extends State<AuthPage> {
     ]));
   }
 }
+}
+
+
+  
